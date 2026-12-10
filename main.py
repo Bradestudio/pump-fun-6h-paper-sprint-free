@@ -76,7 +76,35 @@ PARAMS = {
 }
 
 
+# Guardrail: a typo in PARAMS (e.g. a swapped stop/take-profit, a bps
+# value past 10000, or a zero stake) would silently wreck the whole run,
+# so fail fast here at startup instead of grading a broken bot. This
+# costs nothing at runtime — it runs once, before the first batch.
+def validate_params(p):
+    """Check PARAMS invariants before any batch runs."""
+    int_keys = ("window_samples", "min_age_slots", "min_buys", "min_buyers",
+                "accel_num", "accel_den", "max_open", "stop_loss_num",
+                "take_profit_num", "trail_arm_num", "trail_num",
+                "max_hold_slots", "probe_max_count", "probe_min_gap_slots",
+                "probe_min_elapsed_slots", "probe_min_coins")
+    for k in int_keys:
+        assert isinstance(p[k], int) and not isinstance(p[k], bool), k
+    bps_keys = ("max_top_buyer_share_bps", "min_rise_bps", "max_rise_bps",
+                "min_of_high_bps", "tp_half_bps", "buy_slip_bps",
+                "sell_slip_bps")
+    for k in bps_keys:
+        assert 0 <= p[k] <= 10000, k
+    sol_keys = ("min_net_inflow_sol", "min_real_reserve_sol", "first_buy_sol",
+                "add_buy_sol", "max_per_coin_sol", "min_buy_sol",
+                "probe_buy_sol")
+    for k in sol_keys:
+        assert p[k] > 0, k
+    assert p["stop_loss_num"] < p["take_profit_num"]
+    assert p["trail_num"] <= p["trail_arm_num"]
+
+
 def make_on_batch(p):
+    validate_params(p)
     tapes = {}       # mint -> {created_slot, first_seen_slot, samples, complete}
     held = {}        # mint -> {peak, first_buy_slot, last_buy_price, tp_half_done}
     traded_mints = set()
